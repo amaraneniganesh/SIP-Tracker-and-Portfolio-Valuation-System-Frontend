@@ -1,0 +1,106 @@
+========================================================================
+COMPLETE APPLICATION ARCHITECTURE & CODE EXPLANATION
+========================================================================
+
+This document provides a detailed breakdown of how your Next.js Fullstack application works, explaining the core concepts, the state management, the security layers, and what each file does.
+
+------------------------------------------------------------------------
+PART 1: CORE REACT CONCEPTS & HOOKS
+------------------------------------------------------------------------
+
+What are React Hooks?
+React Hooks are special JavaScript functions that allow you to "hook into" React features (like state and lifecycle methods) inside functional components. Before hooks existed, you had to use complex Class components to manage state.
+
+Hooks used in this application:
+1. `useState`: Allows a component to remember data. For example, `const [funds, setFunds] = useState([])` creates a memory slot called `funds` (initially an empty array), and a function `setFunds` to update it. Whenever `setFunds` is called, React re-renders the screen to show the new data.
+
+2. `useEffect`: Allows you to perform "side effects" (like fetching data from an API, or reading a cookie) when the component first loads onto the screen. It takes a function to run, and an array of "dependencies" that tell it when to re-run.
+
+3. `useCallback` & `useMemo`: These are performance optimization hooks. `useCallback` prevents a function from being recreated every time the screen re-renders. `useMemo` remembers the result of a complex calculation (like sorting our performance table) so it doesn't have to recalculate it unless the underlying data changes.
+
+------------------------------------------------------------------------
+PART 2: AUTHENTICATION & STATE MANAGEMENT
+------------------------------------------------------------------------
+
+What is `useContext`?
+Normally, if you want to pass data (like the logged-in user's details) from a parent component down to a deep child component, you have to pass it as a "prop" through every single component in between. This is called "prop-drilling" and gets messy.
+`useContext` solves this. It creates a "global data cloud" that any component in the app can instantly tap into, regardless of where it is in the tree.
+
+File: `app/context/AuthContext.js`
+This file is the heart of your user session. 
+- It uses `createContext()` to create an `AuthContext`.
+- It defines an `<AuthProvider>` component. This wraps your entire application. Inside it, we use `useState` to store the `user` object.
+- When the app loads, `useEffect` reads the browser's Cookies to see if a user is already logged in. If they are, it sets the user state, preventing them from being logged out when they refresh the page.
+- It provides the `login` and `logout` functions. When `login` is called, it talks to the Next.js API, gets the user details, sets them in a Cookie, and updates the global state.
+- Finally, it exports `useAuth()`. Any component can simply write `const { user, logout } = useAuth();` to get instant access to the user details and the logout button.
+
+------------------------------------------------------------------------
+PART 3: SECURITY & BACKEND ABSTRACTION
+------------------------------------------------------------------------
+
+File: `proxy.js` (Formerly middleware.js)
+This file acts as a "Guard" for your frontend routes. Before Next.js allows a user to see a page, it runs this file.
+- It checks if the user has a `token` cookie.
+- If an unauthenticated user tries to visit a protected route (like `/dashboard`), it forcefully redirects them to `/login`.
+- If a logged-in user tries to visit `/login`, it redirects them to `/dashboard`.
+
+File: `app/api/[...path]/route.js`
+This is your Next.js Server-Side Proxy layer. It is a highly secure architectural pattern.
+- Why it exists: If your frontend React code talked directly to `http://localhost:4000`, the browser's Network tab would expose your backend URL and your secure `Bearer Token` to anyone inspecting the page.
+- How it works: Your frontend React components fetch data from `/api/funds`. Next.js intercepts this request on its backend server. It reads the secure `token` cookie, automatically attaches the `Authorization: Bearer <token>` header, and forwards the request to your real backend (`localhost:4000/api/funds`). It then takes the backend's response and sends it back to the frontend. Your frontend never knows the backend URL or the token!
+
+------------------------------------------------------------------------
+PART 4: APP LAYOUT & NAVIGATION COMPONENTS
+------------------------------------------------------------------------
+
+File: `app/layout.js`
+The root layout of the entire Next.js app. It wraps the `<body>` in your `<AuthProvider>`, meaning every single page inside your app has access to the authentication context.
+
+File: `app/(dashboard)/layout.js`
+The specific layout for all dashboard pages. It constructs the "Shell" of the app. It places the `Sidebar` on the left, the `BottomNav` at the bottom (for mobile), and the `Header` at the top. The `{children}` prop represents whatever specific page is currently being viewed (Dashboard, Investments, etc.), which gets injected into the middle.
+
+File: `app/components/Sidebar.jsx`
+The desktop side navigation menu. It uses `next/link` for fast client-side routing. It reads the current URL using `usePathname()` to highlight the active menu item in orange/blue. It is hidden on mobile screens using Tailwind CSS (`hidden md:flex`).
+
+File: `app/components/BottomNav.jsx`
+The mobile counterpart to the Sidebar. It is fixed to the bottom of the screen and only appears on mobile devices (`md:hidden`).
+
+File: `app/components/Header.jsx`
+The top bar. It displays the name of the current page, a search bar (hidden on mobile), and the user's profile avatar. Clicking the avatar toggles a dropdown menu that displays the user's email and a logout button.
+
+------------------------------------------------------------------------
+PART 5: THE PAGE COMPONENTS
+------------------------------------------------------------------------
+
+File: `app/login/page.js`
+The public login screen. It contains a form with email and password inputs. When submitted, it calls the `login()` function from `AuthContext`. If login fails, it catches the error and displays a red error message.
+
+File: `app/(dashboard)/dashboard/page.js`
+The main overview page.
+- It uses `useEffect` to fetch Net Worth, Active Holdings, and Market Funds.
+- It includes forms to "Add New Mutual Fund" (POST request to proxy) and "Update NAV" (PUT request to proxy).
+- It uses the `recharts` library to render a Donut Chart of portfolio distribution and a Mini Bar chart comparing market fund NAVs.
+
+File: `app/(dashboard)/investments/page.js`
+A dedicated page to view detailed holdings. It fetches the user's holdings and calculates the `totalValue` by summing up the `current_value` of each holding. It presents this in a large table.
+
+File: `app/(dashboard)/sips/page.js`
+The Systematic Investment Plan manager.
+- It allows users to create a new SIP by selecting a fund from a dropdown and specifying an amount and a date.
+- It lists all active SIPs.
+- It includes a "Process" button next to each SIP, which sends a POST request to your backend to manually simulate a monthly SIP installment deduction.
+
+File: `app/(dashboard)/transactions/page.js`
+A simple ledger page that fetches and displays the raw historical log of every transaction the user has made, including the exact NAV at the time of purchase and the amount paid.
+
+File: `app/(dashboard)/analytics/page.js`
+The advanced insights page. This page does heavy lifting on the frontend.
+- It fetches holdings, transactions, and SIPs simultaneously using `Promise.all`.
+- It uses `useMemo` to group transactions by fund and calculate the exact "Invested Amount" vs "Current Value", generating the Profit/Loss metrics.
+- It renders an advanced double-bar chart.
+- It contains a SIP Wealth Projector that calculates compound interest over 10 years.
+- It has a custom JavaScript function that converts the HTML table into a `.csv` file and triggers a browser download.
+
+========================================================================
+END OF DOCUMENT
+========================================================================
